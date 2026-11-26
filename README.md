@@ -137,6 +137,45 @@ Comprueba que el eje dispone de recorrido antes de ejecutar el ejemplo. [Prueba.
 | [imagenes/](imagenes/) y [Prueba.gcode](Prueba.gcode) | Imágenes de referencia, esquema servido en el panel y programa de ejemplo. |
 | [lib/](lib/) y [test/](test/) | Carpetas reservadas para bibliotecas privadas y pruebas de PlatformIO. Contienen archivos informativos. |
 
-## Autoría y condiciones de uso
+## 📜 Licencia y derechos de autor
 
-Copyright © 2026 Juan Miguel González García. El aviso del proyecto permite el uso personal, educativo y experimental sin fines comerciales. La explotación comercial requiere autorización previa por escrito. Consulta las condiciones completas mediante el botón **©** del panel web o en [el aviso incluido en el código](include/MotorPanel.h).
+**Copyright © 2026 Juan Miguel González García**
+
+Este proyecto se distribuye gratuitamente para uso **personal, educativo, experimental y no comercial**.
+
+### ✅ Usos permitidos
+
+- Descargar y probar el software libremente.
+- Utilizarlo en proyectos personales y domésticos.
+- Estudiar su código fuente.
+- Modificarlo para uso particular y no comercial.
+- Experimentar con el hardware y desarrollar aplicaciones personales.
+
+### ❌ Usos no permitidos
+
+Sin autorización previa y por escrito del autor, queda prohibido:
+
+- Vender el software original o versiones modificadas.
+- Incorporarlo a productos o dispositivos comerciales.
+- Utilizarlo en servicios comerciales remunerados.
+- Explotar económicamente su código fuente o versiones derivadas.
+- Redistribuir públicamente el código original o modificado, salvo los supuestos expresamente permitidos.
+
+### 💼 Licencias comerciales
+
+Para utilizar este proyecto en productos, servicios o actividades comerciales, es necesario solicitar una autorización específica.
+
+**Autor:** Juan Miguel González García\
+**Contacto:** [juammigg@gmail.com](mailto:juammigg@gmail.com)
+
+### ⚖️ Condiciones legales
+
+Este proyecto **no se distribuye bajo una licencia Open Source**. Su código fuente es público, pero su utilización está sujeta a condiciones.
+
+Consulta [COPYRIGHT.md](COPYRIGHT.md) para conocer las condiciones completas.
+
+El software se proporciona sin garantías, en la medida permitida por la legislación aplicable.
+
+---
+
+© 2026 Juan Miguel González García. Todos los derechos reservados, excepto los expresamente concedidos.

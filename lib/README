@@ -1,0 +1,1 @@
+Carpeta reservada para bibliotecas privadas de PlatformIO. Los módulos propios del firmware están en src/ y sus cabeceras en include/.

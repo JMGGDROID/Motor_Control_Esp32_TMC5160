@@ -1,0 +1,1 @@
+Cabeceras del firmware y panel web embebido. Las declaraciones de C++ se incluyen desde los archivos de src/. MotorPanel.h contiene el HTML, CSS y JavaScript que el ESP32 envía al navegador.

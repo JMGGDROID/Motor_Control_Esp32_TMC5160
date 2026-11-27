@@ -56,8 +56,6 @@ int collectScan()
 // Crea las interfaces STA y AP. El controlador Wi-Fi usa RAM y WifiStorage se encarga de NVS.
 void WifiRadio::begin()
 {
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
     station = esp_netif_create_default_wifi_sta();
     accessPoint = esp_netif_create_default_wifi_ap();
     wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();

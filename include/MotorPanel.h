@@ -62,10 +62,14 @@ constexpr char motorPanelHtml[] = R"HTML(
     .wifi-form label { display: grid; gap: .25rem; }
     .wifi-form input { width: 100%; padding: .4rem .5rem; border: 1px solid #bbc8d8; border-radius: .35rem; font: inherit; }
     .wifi-form button { justify-self: start; }
-    #wifi-address-settings, #wifi-address-manual:not([hidden]) { display: grid; gap: .55rem; }
-    #wifi-address-settings { border: 1px solid var(--line); border-radius: .4rem; padding: .65rem; }
-    #wifi-address-method { justify-self: start; }
-    #wifi-address-feedback:empty { display: none; }
+    .network-settings, .network-manual:not([hidden]) { display: grid; gap: .55rem; }
+    .network-settings, .network-selection { border: 1px solid var(--line); border-radius: .4rem; padding: .65rem; }
+    .network-selection { margin: .75rem 0; }
+    .network-selection .row { flex-wrap: wrap; }
+    .network-settings select { justify-self: start; }
+    .network-feedback:empty { display: none; }
+    .network-addresses { display: grid; grid-template-columns: auto 1fr; gap: .3rem .75rem; }
+    .network-addresses dd { margin: 0; font-variant-numeric: tabular-nums; }
     .wifi-panel [hidden] { display: none; }
     .wifi-search { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
     .wifi-mode { margin: .75rem 0; border: 1px solid var(--line); border-radius: .4rem; }
@@ -356,7 +360,7 @@ constexpr char motorPanelHtml[] = R"HTML(
         <p>Control de motor paso a paso (PAP) con driver TMC5160</p></div>
       </div>
       <div class="status-grid">
-        <div class="card"><span class="icon wifi-icon" aria-hidden="true">◔</span><div class="status-copy"><strong>Wi-Fi</strong><span class="pill" id="wifi">Sin datos</span><small id="signal">— dBm</small></div></div>
+        <div class="card"><span class="icon wifi-icon" aria-hidden="true">◔</span><div class="status-copy"><strong id="network-interface">Wi-Fi</strong><span class="pill" id="wifi">Sin datos</span><small id="signal">— dBm</small></div></div>
         <div class="card"><span class="icon" aria-hidden="true">▣</span><div class="status-copy"><strong>Controlador</strong><span class="pill" id="controller">Sin datos</span><small>ESP32-S3</small></div></div>
         <div class="card"><span class="icon" aria-hidden="true">▣</span><div class="status-copy"><strong>Driver TMC5160</strong><span class="pill" id="driver-link">Sin datos</span></div></div>
         <div class="card"><span class="icon" aria-hidden="true">▥</span><div class="status-copy"><strong>Motor</strong><span class="pill" id="motor-state" role="status">Sin datos</span></div></div>
@@ -368,6 +372,7 @@ constexpr char motorPanelHtml[] = R"HTML(
       <button type="button" role="tab" id="movement-tab" aria-controls="movement-panel" aria-selected="true">Movimiento</button>
       <button type="button" role="tab" id="motor-tab" aria-controls="motor-panel" aria-selected="false" tabindex="-1">Motor</button>
       <button type="button" role="tab" id="wifi-tab" aria-controls="wifi-panel" aria-selected="false" tabindex="-1">Wi-Fi</button>
+      <button type="button" role="tab" id="ethernet-tab" aria-controls="ethernet-panel" aria-selected="false" tabindex="-1">Ethernet</button>
       <button type="button" role="tab" id="log-tab" aria-controls="log-panel" aria-selected="false" tabindex="-1">Registro</button>
     </div>
   </div>
@@ -650,9 +655,56 @@ constexpr char motorPanelHtml[] = R"HTML(
     </div>
   </section>
   <!-- Selección del modo, escaneo y configuración IPv4 de cada interfaz. -->
+  <section class="wifi-panel" id="ethernet-panel" role="tabpanel" aria-labelledby="ethernet-tab" hidden>
+    <div class="card">
+      <h2>Conexión Ethernet</h2>
+      <fieldset class="network-selection">
+        <legend>Interfaz de red</legend>
+        <div class="row">
+          <span class="pill" role="status" data-network-state="ethernet">Comprobando…</span>
+          <button type="button" data-network-target="ethernet" disabled>Activar Ethernet</button>
+        </div>
+        <small class="network-feedback" data-network-feedback role="status"></small>
+      </fieldset>
+      <p id="ethernet-link" role="status" hidden><span class="pill" id="ethernet-status">Comprobando…</span></p>
+      <dl class="network-addresses" id="ethernet-addresses" hidden>
+        <dt>IP actual</dt><dd id="ethernet-ip">—</dd>
+        <dt>Máscara actual</dt><dd id="ethernet-mask">—</dd>
+        <dt>Puerta de enlace actual</dt><dd id="ethernet-gateway">—</dd>
+      </dl>
+      <form class="wifi-form" id="ethernet-form" autocomplete="off">
+        <fieldset class="network-settings">
+          <legend>Configuración IP</legend>
+          <label>Asignación de dirección
+            <select name="method" id="ethernet-method" disabled>
+              <option value="dhcp">Automática (DHCP)</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+          <fieldset class="network-manual" id="ethernet-manual" hidden disabled aria-label="Dirección manual">
+            <label>Dirección IP<input name="ip" inputmode="decimal" maxlength="15" required></label>
+            <label>Máscara de subred<input name="mask" inputmode="decimal" maxlength="15" required></label>
+            <label>Puerta de enlace<input name="gateway" inputmode="decimal" maxlength="15" required></label>
+          </fieldset>
+          <div class="row"><button type="submit" id="ethernet-save" disabled>Guardar configuración IP</button></div>
+        </fieldset>
+        <small class="network-feedback" id="ethernet-feedback" role="status"></small>
+      </form>
+    </div>
+  </section>
+
   <section class="wifi-panel" id="wifi-panel" role="tabpanel" aria-labelledby="wifi-tab" hidden>
     <div class="card">
       <h2>Conexión Wi-Fi</h2>
+      <fieldset class="network-selection">
+        <legend>Interfaz de red</legend>
+        <div class="row">
+          <span class="pill" role="status" data-network-state="wifi">Comprobando…</span>
+          <button type="button" data-network-target="wifi" disabled>Activar Wi-Fi</button>
+        </div>
+        <small class="network-feedback" data-network-feedback role="status"></small>
+      </fieldset>
+      <div id="wifi-options" hidden>
       <p role="status"><span class="pill" id="wifi-connection">Comprobando…</span> <strong id="wifi-network"></strong></p>
       <fieldset class="wifi-mode">
         <legend>Modo Wi-Fi</legend>
@@ -660,7 +712,7 @@ constexpr char motorPanelHtml[] = R"HTML(
         <label><input type="radio" name="wifi-mode" value="ap"> Punto de acceso</label>
       </fieldset>
       <form class="wifi-form" id="wifi-address-form" autocomplete="off">
-        <fieldset id="wifi-address-settings" disabled>
+        <fieldset class="network-settings" id="wifi-address-settings" disabled>
           <legend>Configuración IP</legend>
           <label>Asignación de dirección
             <select name="method" id="wifi-address-method">
@@ -668,7 +720,7 @@ constexpr char motorPanelHtml[] = R"HTML(
               <option value="manual">Manual</option>
             </select>
           </label>
-          <fieldset id="wifi-address-manual" hidden disabled aria-label="Dirección manual">
+          <fieldset class="network-manual" id="wifi-address-manual" hidden disabled aria-label="Dirección manual">
             <label>Dirección IP<input name="ip" inputmode="decimal" maxlength="15" required></label>
             <label>Máscara de subred<input name="mask" inputmode="decimal" maxlength="15" required></label>
             <label>Puerta de enlace<input name="gateway" inputmode="decimal" maxlength="15" required></label>
@@ -676,7 +728,7 @@ constexpr char motorPanelHtml[] = R"HTML(
           <small id="wifi-address-help"></small>
           <div class="row"><button type="submit">Guardar configuración IP</button></div>
         </fieldset>
-        <small id="wifi-address-feedback" role="status"></small>
+        <small class="network-feedback" id="wifi-address-feedback" role="status"></small>
       </form>
       <div id="wifi-station">
         <div class="wifi-search">
@@ -708,6 +760,7 @@ constexpr char motorPanelHtml[] = R"HTML(
         <button type="submit" id="wifi-apply">Conectar a esta red</button>
       </form>
       <p id="wifi-feedback" role="status"></p>
+      </div>
     </div>
   </section>
 <!-- Estado de la placa y autoría. -->  <footer><div class="foot">
@@ -1866,7 +1919,8 @@ constexpr char motorPanelHtml[] = R"HTML(
         void restoreLastMotorProfile();
         checkProgramProgress(status, id);
         recordTelemetry(status);
-        byId('signal').textContent = status.accessPoint ? 'Red propia' : status.rssi + ' dBm';
+        byId('network-interface').textContent = status.ethernetOnly ? 'Ethernet' : 'Wi-Fi';
+        byId('signal').textContent = status.ethernetOnly ? '' : status.accessPoint ? 'Red propia' : status.rssi + ' dBm';
         byId('ip').textContent = status.ip;
         const seconds = status.uptime;
         byId('uptime').textContent =
@@ -1960,6 +2014,7 @@ constexpr char motorPanelHtml[] = R"HTML(
 
     // Consulta los detalles de la conexión activa para mostrarlos en la pestaña Wi-Fi.
     async function refreshWifiNetwork() {
+      if (byId('wifi-options').hidden) return;
       try {
         const response = await fetch('/api/wifi', {cache: 'no-store'});
         if (!response.ok) throw new Error(response.status);
@@ -2242,6 +2297,149 @@ constexpr char motorPanelHtml[] = R"HTML(
       }
     });
 
+    const networkButtons = document.querySelectorAll('[data-network-target]');
+    let activeNetwork = '';
+    let networkSwitching = false;
+
+    function showNetworkSelection(pending) {
+      for (const button of networkButtons) {
+        const target = button.dataset.networkTarget;
+        const active = activeNetwork === target;
+        const state = document.querySelector('[data-network-state="' + target + '"]');
+        state.textContent = activeNetwork ? (active ? 'Activada' : 'Desactivada') : 'Sin comunicación con el ESP';
+        state.classList.toggle('online', active);
+        button.disabled = !activeNetwork || active || pending || networkSwitching;
+      }
+      byId('wifi-options').hidden = activeNetwork !== 'wifi';
+      byId('ethernet-link').hidden = activeNetwork !== 'ethernet';
+      byId('ethernet-addresses').hidden = activeNetwork !== 'ethernet';
+    }
+
+    async function refreshNetworkSelection() {
+      if (networkSwitching) return;
+      try {
+        const response = await fetch('/api/network-interface', {cache: 'no-store', signal: AbortSignal.timeout(3000)});
+        if (!response.ok) throw new Error();
+        const state = await response.json();
+        activeNetwork = state.active;
+        showNetworkSelection(state.pending);
+        if (!wifiPanel.hidden && activeNetwork === 'wifi') refreshWifiNetwork();
+      } catch {
+        activeNetwork = '';
+        showNetworkSelection(false);
+      }
+    }
+
+    for (const button of networkButtons) {
+      button.addEventListener('click', async () => {
+        const target = button.dataset.networkTarget;
+        const name = button.textContent.replace('Activar ', '');
+        const feedback = button.closest('fieldset').querySelector('[data-network-feedback]');
+        if (!confirm('¿Activar ' + name + '? El ESP32 se reiniciará y tendrás que volver a abrir el panel desde esa red.')) return;
+        networkSwitching = true;
+        showNetworkSelection(true);
+        feedback.textContent = '';
+        try {
+          const response = await fetch('/api/network-interface', {
+            method: 'POST', headers: {'X-MotorPAP-Command': '1'},
+            body: new URLSearchParams({interface: target}), signal: AbortSignal.timeout(5000)
+          });
+          if (!response.ok) throw new Error(await response.text());
+          if (response.status === 204) {
+            networkSwitching = false;
+            refreshNetworkSelection();
+            return;
+          }
+          feedback.textContent = 'Reiniciando en ' + name + '. Consulta la nueva IP en el monitor serie. Si necesitas recuperar el Wi-Fi, envía R por serie.';
+        } catch (error) {
+          feedback.textContent = error.message || 'No se pudo cambiar de interfaz.';
+          networkSwitching = false;
+          refreshNetworkSelection();
+        }
+      });
+    }
+
+    const ethernetPanel = byId('ethernet-panel');
+    const ethernetForm = byId('ethernet-form');
+    const ethernetMethod = byId('ethernet-method');
+    const ethernetManual = byId('ethernet-manual');
+    const ethernetSave = byId('ethernet-save');
+    const ethernetFeedback = byId('ethernet-feedback');
+    let ethernetLoaded = false;
+    let ethernetSaving = false;
+    let ethernetRefreshing = false;
+    let ethernetTimer;
+
+    function showEthernetFields() {
+      ethernetManual.hidden = ethernetManual.disabled = ethernetMethod.value !== 'manual';
+    }
+
+    async function refreshEthernet() {
+      if (ethernetPanel.hidden || ethernetRefreshing) return;
+      ethernetRefreshing = true;
+      try {
+        const response = await fetch('/api/ethernet', {cache: 'no-store', signal: AbortSignal.timeout(3000)});
+        if (!response.ok) throw new Error();
+        const state = await response.json();
+        const linkStatus = byId('ethernet-status');
+        linkStatus.textContent = !state.ready ? 'WIZ550io no disponible' :
+          state.applyFailed ? 'Error al aplicar la configuración IPv4' :
+          state.pending ? 'Cambio de IPv4 pendiente' :
+          !state.link ? 'Sin enlace Ethernet' :
+          state.currentIp === '0.0.0.0' ? 'Esperando dirección IPv4' : 'Conectado';
+        linkStatus.classList.toggle('online', state.link && state.currentIp !== '0.0.0.0' && !state.applyFailed);
+        for (const [id, value] of [['ip', state.currentIp], ['mask', state.currentMask], ['gateway', state.currentGateway]]) {
+          byId('ethernet-' + id).textContent = value === '0.0.0.0' ? '—' : value;
+        }
+        ethernetMethod.disabled = false;
+        ethernetSave.disabled = state.pending || ethernetSaving;
+        if (!ethernetLoaded) {
+          ethernetMethod.value = state.manual ? 'manual' : 'dhcp';
+          for (const key of ['ip', 'mask', 'gateway']) {
+            const value = state.manual ? state[key] : state['current' + key[0].toUpperCase() + key.slice(1)];
+            ethernetForm.elements.namedItem(key).value = value === '0.0.0.0' ? '' : value;
+          }
+          showEthernetFields();
+          ethernetLoaded = true;
+        }
+      } catch {
+        const linkStatus = byId('ethernet-status');
+        linkStatus.textContent = 'Sin comunicación con el ESP';
+        linkStatus.classList.remove('online');
+        for (const id of ['ip', 'mask', 'gateway']) byId('ethernet-' + id).textContent = '—';
+        ethernetSave.disabled = true;
+      } finally {
+        ethernetRefreshing = false;
+        clearTimeout(ethernetTimer);
+        if (!ethernetPanel.hidden) ethernetTimer = setTimeout(refreshEthernet, 2000);
+      }
+    }
+
+    ethernetMethod.addEventListener('change', showEthernetFields);
+    ethernetForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (ethernetSave.disabled) return;
+      const body = new URLSearchParams(new FormData(ethernetForm));
+      ethernetSaving = ethernetSave.disabled = true;
+      ethernetFeedback.textContent = '';
+      try {
+        const response = await fetch('/api/ethernet', {
+          method: 'POST', headers: {'X-MotorPAP-Command': '1'}, body, signal: AbortSignal.timeout(5000)
+        });
+        if (!response.ok) throw new Error(await response.text());
+        ethernetFeedback.textContent = activeNetwork === 'wifi'
+          ? 'Guardado. Se aplicará al activar Ethernet.'
+          : body.get('method') === 'manual'
+            ? 'Guardado. Si se corta la conexión, abre http://' + body.get('ip') + '/.'
+            : 'Guardado. Si cambia la IP, consulta la nueva dirección en el monitor serie.';
+      } catch (error) {
+        ethernetFeedback.textContent = error.message || 'No se pudo guardar la configuración.';
+      } finally {
+        ethernetSaving = false;
+        refreshEthernet();
+      }
+    });
+
     // Actualiza la pestaña y el panel visibles y coordina sus consultas en segundo plano.
     function selectTab(selected) {
       tabs.forEach(tab => {
@@ -2251,9 +2449,11 @@ constexpr char motorPanelHtml[] = R"HTML(
         byId(tab.getAttribute('aria-controls')).hidden = !active;
       });
       clearTimeout(logTimer);
+      clearTimeout(ethernetTimer);
       if (selected.id === 'movement-tab') drawTelemetry();
       if (!logPanel.hidden) refreshLog();
-      if (!wifiPanel.hidden) refreshWifiNetwork();
+      if (!wifiPanel.hidden || !ethernetPanel.hidden) refreshNetworkSelection();
+      if (!ethernetPanel.hidden) refreshEthernet();
     }
 
     tabs.forEach((tab, index) => {

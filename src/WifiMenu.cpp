@@ -8,6 +8,7 @@
 #include <driver/uart.h>
 
 #include "EventLog.h"
+#include "NetworkSelection.h"
 #include "Tmc5160.h"
 #include "WifiConnection.h"
 #include "WifiStorage.h"
@@ -57,8 +58,22 @@ void handleSerialLine()
     const auto first = serialInput.find_first_not_of(" \t");
     if (first == std::string::npos) serialInput.clear();
     else serialInput = serialInput.substr(first, serialInput.find_last_not_of(" \t") - first + 1);
+    using NetworkSelection::Interface;
+    if (NetworkSelection::pending()) return;
+    if ((serialInput == "E" || serialInput == "e") && NetworkSelection::active() == Interface::wifi)
+    {
+        puts(NetworkSelection::schedule(Interface::ethernet) ? "Reiniciando en Ethernet."
+             : "No se pudo activar Ethernet. Comprueba que el driver este en OFF.");
+        return;
+    }
     if (serialInput == "R" || serialInput == "r")
     {
+        if (NetworkSelection::active() == Interface::ethernet)
+        {
+            puts(NetworkSelection::schedule(Interface::wifi) ? "Reiniciando en Wi-Fi."
+                 : "No se pudo activar Wi-Fi. Comprueba que el driver este en OFF.");
+            return;
+        }
         WifiMenu::showNetworks();
         return;
     }

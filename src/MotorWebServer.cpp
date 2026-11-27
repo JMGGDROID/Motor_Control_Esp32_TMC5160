@@ -2,6 +2,8 @@
 #include "MotorWebServer.h"
 
 #include "PanelHttpServer.h"
+#include "EthernetConnection.h"
+#include "NetworkSelection.h"
 #include "Uptime.h"
 #include "WifiRadio.h"
 
@@ -191,6 +193,58 @@ uint32_t wifiAddress()
     return WifiRadio::address(WifiConnection::isAccessPoint());
 }
 
+bool wifiSelected()
+{
+    return NetworkSelection::active() == NetworkSelection::Interface::wifi;
+}
+
+bool activeNetworkChanging()
+{
+    if (NetworkSelection::pending()) return true;
+    if (wifiSelected())
+        return WifiConnection::isChanging() || WifiRadio::scanStatus() == WifiRadio::scanRunning;
+    return EthernetConnection::status().pending;
+}
+
+bool allowWifiSettings()
+{
+    if (wifiSelected() && !NetworkSelection::pending()) return true;
+    server.send(409, "text/plain; charset=utf-8", "Activa la interfaz Wi-Fi antes de configurarla.");
+    return false;
+}
+
+void saveNetworkInterface()
+{
+    if (server.header(commandHeader) != "1")
+    {
+        server.send(403, "text/plain", "Comando rechazado.");
+        return;
+    }
+    const auto target = server.arg("interface");
+    if (target != "wifi" && target != "ethernet")
+    {
+        server.send(400, "text/plain; charset=utf-8", "Interfaz no válida.");
+        return;
+    }
+    if ((target == "wifi") == wifiSelected() && !NetworkSelection::pending())
+    {
+        server.send(204, "text/plain");
+        return;
+    }
+    if (Tmc5160::isEnabled() || Tmc5160::isMoving() || activeNetworkChanging())
+    {
+        server.send(409, "text/plain; charset=utf-8", "Pon el driver en OFF y espera a que termine cualquier cambio de red.");
+        return;
+    }
+    using NetworkSelection::Interface;
+    if (!NetworkSelection::schedule(target == "wifi" ? Interface::wifi : Interface::ethernet))
+    {
+        server.send(409, "text/plain; charset=utf-8", "No se pudo guardar el cambio de interfaz.");
+        return;
+    }
+    server.send(202, "text/plain");
+}
+
 // Valida los cuatro octetos decimales y construye una dirección en orden de host.
 bool parseIpv4(const std::string& input, uint32_t& address)
 {
@@ -216,6 +270,7 @@ bool parseIpv4(const std::string& input, uint32_t& address)
 // Lee o modifica los parámetros IPv4 de la interfaz solicitada.
 void wifiAddressSettings(bool save)
 {
+    if (!allowWifiSettings()) return;
     if (save && server.header(commandHeader) != "1")
     {
         server.send(403, "text/plain", "Comando rechazado.");
@@ -270,6 +325,58 @@ void wifiAddressSettings(bool save)
         return;
     }
     server.send(active ? 202 : 204, "text/plain");
+}
+
+void sendEthernetSettings()
+{
+    const auto state = EthernetConnection::status();
+    char response[300];
+    snprintf(response, sizeof(response),
+             "{\"ready\":%s,\"link\":%s,\"pending\":%s,\"applyFailed\":%s,\"manual\":%s,"
+             "\"ip\":\"%s\",\"mask\":\"%s\",\"gateway\":\"%s\","
+             "\"currentIp\":\"%s\",\"currentMask\":\"%s\",\"currentGateway\":\"%s\"}",
+             state.ready ? "true" : "false", state.link ? "true" : "false",
+             state.pending ? "true" : "false", state.applyFailed ? "true" : "false",
+             state.configured.manual() ? "true" : "false",
+             WifiRadio::formatAddress(state.configured.ip).c_str(),
+             WifiRadio::formatAddress(state.configured.mask).c_str(),
+             WifiRadio::formatAddress(state.configured.gateway).c_str(),
+             WifiRadio::formatAddress(state.current.ip).c_str(),
+             WifiRadio::formatAddress(state.current.mask).c_str(),
+             WifiRadio::formatAddress(state.current.gateway).c_str());
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", response);
+}
+
+void saveEthernetSettings()
+{
+    if (server.header(commandHeader) != "1")
+    {
+        server.send(403, "text/plain", "Comando rechazado.");
+        return;
+    }
+    if (Tmc5160::isEnabled() || Tmc5160::isMoving() || NetworkSelection::pending())
+    {
+        server.send(409, "text/plain; charset=utf-8", "Pon el driver en OFF antes de cambiar la red.");
+        return;
+    }
+    WifiAddress config{};
+    const auto method = server.arg("method");
+    if (method != "dhcp" &&
+        (method != "manual" || !parseIpv4(server.arg("ip"), config.ip) || !config.manual() ||
+         !parseIpv4(server.arg("mask"), config.mask) || !parseIpv4(server.arg("gateway"), config.gateway) ||
+         !config.valid(WifiMode::Station)))
+    {
+        server.send(400, "text/plain; charset=utf-8",
+                    "Introduce una IP y puerta de enlace válidas de la misma subred, con una máscara válida.");
+        return;
+    }
+    if (!EthernetConnection::saveAddress(config))
+    {
+        server.send(409, "text/plain; charset=utf-8", "No se pudo guardar la configuración Ethernet.");
+        return;
+    }
+    server.send(202, "text/plain");
 }
 
 // Devuelve las redes como filas de texto y codifica el SSID en hexadecimal para conservar sus bytes.
@@ -531,9 +638,20 @@ void MotorWebServer::begin()
         server.sendStatic(200, "image/png", motorImageStart, motorImageEnd - motorImageStart);
     });
     // Rutas de estado y configuración de red. El escaneo se inicia y se consulta en peticiones distintas.
+    server.on("/api/network-interface", HTTP_GET, []() {
+        server.sendHeader("Cache-Control", "no-store");
+        const std::string active = wifiSelected() ? "wifi" : "ethernet";
+        server.send(200, "application/json", "{\"active\":\"" + active +
+                    "\",\"pending\":" + (NetworkSelection::pending() ? "true}" : "false}"));
+    });
+    server.on("/api/network-interface", HTTP_POST, saveNetworkInterface);
     server.on("/api/wifi", HTTP_GET, []() {
         server.sendHeader("Cache-Control", "no-store");
-        if (WifiConnection::isAccessPoint())
+        if (!wifiSelected())
+        {
+            server.send(204, "text/plain");
+        }
+        else if (WifiConnection::isAccessPoint())
         {
             server.sendHeader("X-Wifi-Mode", "ap");
             server.send(200, "text/plain; charset=utf-8", WifiRadio::networkName(true));
@@ -550,8 +668,11 @@ void MotorWebServer::begin()
     });
     server.on("/api/wifi/address", HTTP_GET, []() { wifiAddressSettings(false); });
     server.on("/api/wifi/address", HTTP_POST, []() { wifiAddressSettings(true); });
+    server.on("/api/ethernet", HTTP_GET, sendEthernetSettings);
+    server.on("/api/ethernet", HTTP_POST, saveEthernetSettings);
     server.on("/api/wifi/scan", HTTP_GET, sendWifiScanResults);
     server.on("/api/wifi/scan", HTTP_POST, []() {
+        if (!allowWifiSettings()) return;
         if (server.header(commandHeader) != "1")
         {
             server.send(403, "text/plain", "Comando rechazado.");
@@ -573,6 +694,7 @@ void MotorWebServer::begin()
         server.send(202, "text/plain");
     });
     server.on("/api/wifi", HTTP_POST, []() {
+        if (!allowWifiSettings()) return;
         if (server.header(commandHeader) != "1")
         {
             server.send(403, "text/plain", "Comando rechazado.");
@@ -633,10 +755,12 @@ void MotorWebServer::begin()
         const auto position = Tmc5160::position();
         const auto phaseCurrents = Tmc5160::phaseRmsCurrents();
         char response[1320];
-        const bool accessPoint = WifiConnection::isAccessPoint();
+        const bool ethernetOnly = !wifiSelected();
+        const bool accessPoint = !ethernetOnly && WifiConnection::isAccessPoint();
+        const auto ip = ethernetOnly ? EthernetConnection::status().current.ip : wifiAddress();
         const unsigned long now = millis();
         snprintf(response, sizeof(response),
-                 "{\"ip\":\"%s\",\"rssi\":%d,\"uptime\":%lu,\"accessPoint\":%s,"
+                 "{\"ip\":\"%s\",\"rssi\":%d,\"uptime\":%lu,\"accessPoint\":%s,\"ethernetOnly\":%s,"
                  "\"positionUnits\":%lld,\"positionUnitsPerStep\":%ld,\"positionTarget\":%.8f,\"homeUnits\":%lld,"
                  "\"hasPositionTarget\":%s,\"positioning\":%s,"
                  "\"sampleMs\":%lu,\"signedPulseSpeed\":%ld,\"motionId\":%lu,\"motionRevision\":%lu,"
@@ -655,8 +779,8 @@ void MotorWebServer::begin()
                  "\"stallGuardEnabled\":%s,\"stallGuardSensitivity\":%d,"
                  "\"stepIntervalTicks\":%lu,\"sampledPulseSpeed\":%lu,"
                  "\"driverReset\":%s,\"stallDetected\":%s}",
-                 WifiRadio::formatAddress(wifiAddress()).c_str(), accessPoint ? 0 : wifiSignal(), now / 1000,
-                 accessPoint ? "true" : "false",
+                 WifiRadio::formatAddress(ip).c_str(), (accessPoint || ethernetOnly) ? 0 : wifiSignal(), now / 1000,
+                 accessPoint ? "true" : "false", ethernetOnly ? "true" : "false",
                  static_cast<long long>(position.units), static_cast<long>(Tmc5160::positionUnitsPerStep),
                  double(position.targetUnits) / Tmc5160::positionUnitsPerStep, static_cast<long long>(position.homeUnits),
                  position.hasTarget ? "true" : "false", position.positioning ? "true" : "false",
@@ -837,9 +961,9 @@ void MotorWebServer::begin()
         }
         else if (enabled == "1")
         {
-            if (WifiConnection::isChanging() || WifiRadio::scanStatus() == WifiRadio::scanRunning)
+            if (activeNetworkChanging())
             {
-                server.send(409, "text/plain; charset=utf-8", "Espera a que termine la búsqueda o el cambio de red Wi-Fi.");
+                server.send(409, "text/plain; charset=utf-8", "Espera a que termine la búsqueda o el cambio de red.");
                 return;
             }
             if (!Tmc5160::enable())
@@ -1063,18 +1187,29 @@ void MotorWebServer::begin()
 
 // Arranca HTTP al conectar. Si cae la red, deshabilita el motor y detiene HTTP.
 // Arranca el HTTP con una red disponible y atiende sus órdenes desde el bucle principal.
-// Si se pierde la red con el servicio activo, deshabilita el motor y detiene el servidor.
+// Escucha por ambas interfaces y deshabilita el motor si se pierde una conexión activa.
 void MotorWebServer::update(bool wifiOnline)
 {
-    static uint32_t servedAddress = 0;
-    if (!wifiOnline)
+    static uint32_t servedWifiAddress = 0;
+    static uint32_t servedEthernetAddress = 0;
+    const uint32_t ethernetAddress = EthernetConnection::status().current.ip;
+    const uint32_t address = wifiOnline ? wifiAddress() : 0;
+    if (servedWifiAddress && !wifiOnline)
     {
-        // El menú serie puede haber tomado el control del escaneo.
+        EventLog::add("Conexión Wi-Fi perdida.");
+        Tmc5160::disable("conexión Wi-Fi perdida");
+    }
+    if (servedEthernetAddress && !ethernetAddress)
+    {
+        EventLog::add("Conexión Ethernet perdida.");
+        Tmc5160::disable("conexión Ethernet perdida");
+    }
+    if (!wifiOnline && !ethernetAddress)
+    {
+        servedWifiAddress = servedEthernetAddress = 0;
         webScanRequested = false;
         if (running)
         {
-            EventLog::add("Conexión Wi-Fi perdida. Servidor web detenido.");
-            Tmc5160::disable("conexión Wi-Fi perdida");
             server.stop();
             running = false;
         }
@@ -1093,21 +1228,27 @@ void MotorWebServer::update(bool wifiOnline)
         webScanRequested = false;
     }
 
-    const uint32_t address = wifiAddress();
-    if (!running || servedAddress != address)
+    if (!running)
     {
-        if (!running)
-        {
-            if (!server.begin()) return;
-        }
+        if (!server.begin()) return;
         running = true;
-        servedAddress = address;
+    }
+    if (address && address != servedWifiAddress)
+    {
         EventLog::add("Wi-Fi activa (%s). Panel en http://%s/.",
                       WifiConnection::isAccessPoint() ? "punto de acceso" : "estación",
                       WifiRadio::formatAddress(address).c_str());
         printf("MotorPAP disponible en http://%s/ (envia R para cambiar de red)\n",
                WifiRadio::formatAddress(address).c_str());
     }
+    if (ethernetAddress && ethernetAddress != servedEthernetAddress)
+    {
+        const auto ip = WifiRadio::formatAddress(ethernetAddress);
+        EventLog::add("Ethernet activo. Panel en http://%s/.", ip.c_str());
+        printf("MotorPAP por Ethernet en http://%s/\n", ip.c_str());
+    }
+    servedWifiAddress = address;
+    servedEthernetAddress = ethernetAddress;
 
     server.handleClient();
 }

@@ -326,8 +326,8 @@ uint32_t transferRegister(uint8_t address, uint32_t data = 0)
 {
     spi_transaction_t transaction{};
     transaction.length = 40;
-    uint8_t tx[5]{address, uint8_t(data >> 24), uint8_t(data >> 16), uint8_t(data >> 8), uint8_t(data)};
-    uint8_t rx[5]{};
+    alignas(4) uint8_t tx[8]{address, uint8_t(data >> 24), uint8_t(data >> 16), uint8_t(data >> 8), uint8_t(data)};
+    alignas(4) uint8_t rx[8]{};
     transaction.tx_buffer = tx;
     transaction.rx_buffer = rx;
     if (spi_device_polling_transmit(driverSpi, &transaction) != ESP_OK) return 0;
@@ -494,7 +494,7 @@ void Tmc5160::begin()
     bus.sclk_io_num = clockPin;
     bus.quadwp_io_num = bus.quadhd_io_num = -1;
     bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
-    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_DISABLED));
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
     spi_device_interface_config_t device{};
     device.mode = 3;
     device.clock_speed_hz = 500000;

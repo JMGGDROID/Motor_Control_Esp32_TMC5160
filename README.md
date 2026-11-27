@@ -9,11 +9,12 @@ Firmware para controlar un motor paso a paso bipolar de un solo eje desde un pan
 - Calibración del eje y ajuste de la referencia de origen.
 - Editor de código G con carga y guardado de archivos, ejecución de programas y envío de comandos individuales.
 - Gráfica de telemetría, diagnóstico del driver y registro de eventos.
-- Configuración Wi-Fi en modo cliente o punto de acceso.
+- Acceso al mismo panel por Wi-Fi o por Ethernet, con selección exclusiva de la interfaz desde la web.
+- Configuración Wi-Fi en modo cliente o punto de acceso y configuración Ethernet por DHCP o IPv4 fija.
 
 ## Hardware y cableado
 
-El montaje utiliza una **YD-ESP32-S3**, un **BigTreeTech TMC5160T Pro V1.0**, un motor paso a paso bipolar y una fuente de potencia adecuada para el driver y el motor.
+El montaje utiliza una **YD-ESP32-S3**, un **BigTreeTech TMC5160T Pro V1.0**, un módulo Ethernet **WIZnet WIZ550io** con chip W5500, un motor paso a paso bipolar y una fuente de potencia adecuada para el driver y el motor.
 
 <img src="imagenes/714cx5on48L._AC_UF1000,1000_QL80_.jpg" alt="Placa de desarrollo ESP32-S3 con dos puertos USB-C" width="260">
 <img src="imagenes/TMC5160.png" alt="Driver BigTreeTech TMC5160T Pro V1.0 con disipador rojo" width="260">
@@ -35,6 +36,22 @@ Conecta la fuente de potencia a **VM (J2.1)** y **GND (J2.2)**. Conecta una bobi
 Para mantener el driver deshabilitado mientras el ESP32 se reinicia, conecta una resistencia de **10 kΩ entre EN y VIO (3,3 V)**. Mantén el cable directo entre GPIO 4 y EN. Haz el cableado con las fuentes apagadas y deja **VM apagada durante la carga del firmware**.
 
 En **Motor → Estado del TMC5160** se muestran los avisos equivalentes a DIAG0 y DIAG1 por SPI. DIAG0 refleja fallos, temperatura y reinicio. DIAG1 muestra el indicador de bloqueo cuando StallGuard está activo en SpreadCycle y hay velocidad suficiente. Una consulta periódica puede pasar por alto avisos breves. [Ficha técnica del TMC5160, sección 6.5.5](https://www.analog.com/media/en/technical-documentation/data-sheets/tmc5160a_datasheet_rev1.18.pdf#page=56)
+
+### Módulo Ethernet WIZ550io
+
+<img src="imagenes/Wiz550Io.jpg" alt="Módulo Ethernet WIZnet WIZ550io con conector RJ45" width="260">
+
+| YD-ESP32-S3 | WIZ550io | Función |
+| --- | --- | --- |
+| GPIO 7 | RSTn (J2.3) | Reset activo en bajo |
+| GPIO 9 | SCSn (J1.6) | Selección SPI del WIZ550io |
+| GPIO 11 | MOSI (J1.3) | Compartido con el TMC5160 |
+| GPIO 12 | MISO (J1.4) | Compartido con el TMC5160 |
+| GPIO 13 | SCLK (J1.5) | Reloj SPI compartido con el TMC5160 |
+| 3,3 V | 3V3D (J1.7 y J1.8) | Alimentación del módulo |
+| GND | GND (J1.1 y J1.2) | Masa común |
+
+El TMC5160 usa GPIO 10 como CS propio. El firmware consulta el W5500 periódicamente, por lo que `INTn` y `RDY` se dejan sin conectar en este montaje. Conecta el RJ45 a la red local para acceder al panel por cable. [Documentación y pinout del WIZ550io](https://docs.wiznet.io/Product/ioModule/wiz550io)
 
 ### LED RGB integrado
 
@@ -58,7 +75,7 @@ pio device monitor
 
 La carga está configurada a **460800 baudios**. Si falla la transferencia con algún cable o adaptador, prueba con `upload_speed = 230400` en `platformio.ini`.
 
-El menú serie usa **UART0 a 115200 baudios**. Conecta el USB del puente USB–UART de la placa para enviar comandos al menú. En el primer arranque, el monitor serie muestra las redes Wi-Fi de 2,4 GHz disponibles. Selecciona una red e introduce su clave. Envía `R` para volver a buscar o cambiar de red. Abre en el navegador la dirección HTTP que muestra el monitor serie.
+El menú serie usa **UART0 a 115200 baudios**. Conecta el USB del puente USB–UART de la placa para enviar comandos al menú. Wi-Fi es la interfaz predeterminada. Si todavía no hay una red guardada, el monitor serie muestra las redes Wi-Fi de 2,4 GHz disponibles para elegir una e introducir su clave. Abre en el navegador la dirección HTTP que muestra el monitor serie.
 
 ## Uso del panel
 
@@ -77,10 +94,17 @@ La gráfica muestra muestras recientes de posición, velocidad y corriente. Las 
 | --- | --- |
 | Wi-Fi cliente (STA) | Se conecta a una red de 2,4 GHz. Usa DHCP o la IP manual del panel. |
 | Punto de acceso (AP) | Crea una red WPA2. El modo automático usa 192.168.4.1/24 y asigna IP por DHCP. Con IP manual, configura también la IP del dispositivo cliente en la misma subred. |
-| Credenciales e IPv4 | Se guardan en NVS. Si falla un cambio iniciado desde el panel, el firmware intenta recuperar la configuración anterior. |
-| Plantillas de motor | La biblioteca se guarda en el navegador. El ESP32 guarda en NVS el perfil aplicado desde el panel. |
+| Ethernet | Usa DHCP por defecto. En la pestaña **Ethernet** puedes ver el estado del enlace y la IPv4 actual, o guardar una IPv4 fija con máscara y puerta de enlace. Puedes preparar estos ajustes antes de activar Ethernet. |
+| Persistencia de red | La interfaz elegida, las credenciales Wi-Fi y los ajustes IPv4 de cada interfaz se guardan en NVS. Si falla un cambio de red Wi-Fi iniciado desde el panel, el firmware intenta recuperar la configuración Wi-Fi anterior. |
+| Plantillas de motor | La biblioteca del navegador se guarda por dirección web. Si entras por otra IP, se muestra la biblioteca de esa dirección. El ESP32 conserva en NVS el perfil aplicado y lo utiliza con ambas interfaces. |
 
-Si cambia la dirección IP al aplicar un ajuste de red, abre la nueva dirección. Desde UART0 puedes enviar R para volver a escanear y seleccionar una red. Abrir el menú serie deshabilita el motor.
+Las pestañas **Wi-Fi** y **Ethernet** comparten el diseño de los controles de red. En ambas conexiones se usa el mismo panel con control del motor, ejecución de código G, telemetría y registro.
+
+1. Pon el driver del motor en **OFF** y abre la pestaña correspondiente a la interfaz que quieras usar.
+2. Pulsa **Activar Wi-Fi** o **Activar Ethernet** y confirma. El ESP32 se reinicia y arranca solo con la interfaz elegida.
+3. Vuelve a abrir el panel en la IP que indique el monitor serie. Si cambias la configuración IPv4 de la interfaz activa, usa la nueva dirección. Durante un cambio de red pendiente se bloquea la habilitación del motor.
+
+Si pierdes el acceso, envía `R` por UART0 para volver a Wi-Fi desde Ethernet, o `E` para activar Ethernet desde Wi-Fi. En modo Wi-Fi, `R` vuelve a buscar redes y deshabilita el motor al abrir el menú de selección.
 
 ## Modos de funcionamiento del TMC5160
 
@@ -131,6 +155,8 @@ Comprueba que el eje dispone de recorrido antes de ejecutar el ejemplo. [Prueba.
 | [src/MotorWebServer.cpp](src/MotorWebServer.cpp) y [src/PanelHttpServer.cpp](src/PanelHttpServer.cpp) | Sirven el panel y trasladan las peticiones HTTP al bucle principal para ejecutar las órdenes del motor. |
 | [include/MotorPanel.h](include/MotorPanel.h) | Contiene el HTML, CSS y JavaScript del panel, incluido el analizador de código G. |
 | [src/WifiRadio.cpp](src/WifiRadio.cpp), [src/WifiConnection.cpp](src/WifiConnection.cpp), [src/WifiMenu.cpp](src/WifiMenu.cpp) y [src/WifiStorage.cpp](src/WifiStorage.cpp) | Manejan la radio, la conexión, el menú serie y la persistencia de red. |
+| [src/EthernetConnection.cpp](src/EthernetConnection.cpp) y [include/EthernetConnection.h](include/EthernetConnection.h) | Inicializan el WIZ550io en el bus SPI compartido y gestionan el enlace y la configuración IPv4 de Ethernet. |
+| [src/NetworkSelection.cpp](src/NetworkSelection.cpp) y [include/NetworkSelection.h](include/NetworkSelection.h) | Guardan la interfaz seleccionada en NVS y coordinan el reinicio al cambiar entre Wi-Fi y Ethernet. |
 | [src/EventLog.cpp](src/EventLog.cpp) y [include/Uptime.h](include/Uptime.h) | Historial circular en RAM y reloj monotónico del firmware. |
 | [platformio.ini](platformio.ini), [CMakeLists.txt](CMakeLists.txt), [src/CMakeLists.txt](src/CMakeLists.txt) y [partitions.csv](partitions.csv) | Configuración de compilación, recursos embebidos y distribución de la memoria flash. |
 | [sdkconfig.esp32-s3-devkitc-1](sdkconfig.esp32-s3-devkitc-1) | Configuración generada de ESP-IDF, con opciones de flash, PSRAM y consola. |

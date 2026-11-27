@@ -1,16 +1,20 @@
 // Punto de entrada del firmware. Coordina el motor, el menú serie y el servicio web.
 #include <cstdio>
 #include <driver/rmt_tx.h>
+#include <esp_event.h>
 #include <esp_flash.h>
 #include <esp_psram.h>
+#include <esp_netif.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs_flash.h>
 
+#include "EthernetConnection.h"
 #include "EventLog.h"
 #include "GcodePlanner.h"
 #include "MotorWebServer.h"
+#include "NetworkSelection.h"
 #include "Tmc5160.h"
 #include "Uptime.h"
 #include "WifiConnection.h"
@@ -104,17 +108,29 @@ extern "C" void app_main()
            static_cast<unsigned long>(flashSize / (1024 * 1024)),
            static_cast<unsigned long>(esp_psram_get_size() / (1024 * 1024)));
     EventLog::add("ESP32-S3 iniciado. Motivo de reinicio: %d", static_cast<int>(esp_reset_reason()));
+    EthernetConnection::preparePins();
     Tmc5160::begin();
     Tmc5160::update();
     beginStatusLed();
     updateStatusLed();
 
     ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    NetworkSelection::begin();
+    const bool wifiSelected = NetworkSelection::active() == NetworkSelection::Interface::wifi;
     WifiMenu::begin();
     MotorWebServer::begin();
-    if (!WifiConnection::begin())
+    EthernetConnection::loadAddress();
+    if (wifiSelected)
     {
-        WifiMenu::showNetworks();
+        puts("Interfaz activa: Wi-Fi. Envia E por serie para activar Ethernet.");
+        if (!WifiConnection::begin()) WifiMenu::showNetworks();
+    }
+    else
+    {
+        puts("Interfaz activa: Ethernet. Envia R por serie para recuperar el Wi-Fi.");
+        EthernetConnection::begin();
     }
     // El bucle atiende las tareas en serie. El temporizador STEP funciona por interrupción y la tarea HTTP entrega aquí las órdenes.
     while (true)
@@ -122,11 +138,13 @@ extern "C" void app_main()
         Tmc5160::update();
         GcodePlanner::update();
         WifiMenu::update();
-        if (WifiConnection::update())
+        if (wifiSelected && !NetworkSelection::pending() && WifiConnection::update())
         {
             WifiMenu::showNetworks();
         }
+        EthernetConnection::update(!Tmc5160::isEnabled() && !Tmc5160::isMoving());
         MotorWebServer::update(WifiConnection::isOnline());
+        NetworkSelection::update();
         updateStatusLed();
         vTaskDelay(1);
     }
